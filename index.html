@@ -60,6 +60,10 @@
     color: var(--err); font-size: .9rem; margin-bottom: 12px; display: none;
   }
   .hint { color: var(--muted); font-size: .8rem; margin-top: 10px; }
+  .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 6px; }
+  .keys button { padding: 10px 4px; font-size: .85rem; text-align: center; }
+  .keys button.sticky.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .group-title { font-size: .75rem; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
   label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: 6px; }
 </style>
 </head>
@@ -93,6 +97,16 @@
   </div>
 
   <div class="card">
+    <label>⌨️ Sondertasten — Tippen geht direkt in den verbundenen PC</label>
+    <div id="specialKeys"></div>
+    <div class="group-title">Sticky-Modifier — an antippen = fest, nochmal antippen = aus</div>
+    <div class="keys" id="stickyKeys"></div>
+    <div class="row" style="margin-top: 10px;">
+      <button id="btnReleaseAll">🧹 Alle Modifier lösen</button>
+    </div>
+  </div>
+
+  <div class="card">
     <label>Snippets (antippen = in Textfeld laden)</label>
     <div id="snippets"></div>
   </div>
@@ -103,7 +117,7 @@
   </div>
 
   <div class="hint">
-    <b>v1.2</b> · Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
+    <b>v1.3</b> · Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
     Im Chrome-Menü „Zum Startbildschirm hinzufügen“ legt dir die App als Verknüpfung an.<br>
     Hinweis v1: kein Pairing — jeder in Funkreichweite kann senden. Nur vertrauenswürdig nutzen.
   </div>
@@ -127,6 +141,29 @@ const FULLTEST = [
   "07 wort TypePad Jäger? 42 <>&",
   "08 tab\tnach-tab",
 ].join("\n") + "\n";
+
+// --- Sondertasten: PUA-Codepoints (müssen exakt der Firmware-PUA_KEYS entsprechen) ---
+const PUA = {
+  BACKSPACE:0xE001, DELETE:0xE002, UP:0xE003, DOWN:0xE004, LEFT:0xE005, RIGHT:0xE006,
+  HOME:0xE007, END:0xE008, PGUP:0xE009, PGDN:0xE00A, ESC:0xE00B, TAB:0xE00C, INSERT:0xE00D,
+  F1:0xE010,   // F1..F12 = 0xE010..0xE01B
+  CTRL_C:0xE020, CTRL_V:0xE021, CTRL_X:0xE022, CTRL_Z:0xE023, CTRL_A:0xE024, CTRL_S:0xE025, ALT_TAB:0xE026,
+  STICKY_CTRL:0xE030, STICKY_ALT:0xE031, STICKY_SHIFT:0xE032, RELEASE_ALL:0xE03F,
+};
+const SPECIAL_GROUPS = [
+  { title: "Editieren & Navigieren", keys: [
+    ["⌫", PUA.BACKSPACE], ["⌦", PUA.DELETE], ["Esc", PUA.ESC], ["Tab", PUA.TAB], ["Ein", PUA.INSERT],
+    ["↑", PUA.UP], ["↓", PUA.DOWN], ["←", PUA.LEFT], ["→", PUA.RIGHT],
+    ["Home", PUA.HOME], ["End", PUA.END], ["PgUp", PUA.PGUP], ["PgDown", PUA.PGDN],
+  ]},
+  { title: "F-Tasten", keys: Array.from({ length: 12 }, (_, i) => ["F" + (i + 1), PUA.F1 + i]) },
+  { title: "Combos", keys: [
+    ["Strg+C", PUA.CTRL_C], ["Strg+V", PUA.CTRL_V], ["Strg+X", PUA.CTRL_X],
+    ["Strg+Z", PUA.CTRL_Z], ["Strg+A", PUA.CTRL_A], ["Strg+S", PUA.CTRL_S], ["Alt+Tab", PUA.ALT_TAB],
+  ]},
+];
+const STICKY = [["Strg", PUA.STICKY_CTRL], ["Alt", PUA.STICKY_ALT], ["Shift", PUA.STICKY_SHIFT]];
+const stickyOn = {};
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -226,6 +263,7 @@ function onNotify(ev) {
 
 function onDisconnected() {
   rxChar = txChar = null;
+  resetStickyUI();   // Sticky-Zustand zurücksetzen (Firmware gibt bei Trennung auch alle Modifier frei)
   setStatus("Getrennt — erneut verbinden", "err");
   log("GATT-Verbindung getrennt.");
 }
@@ -287,6 +325,55 @@ async function sendText(text) {
   }
 }
 
+// --- Sondertasten senden ---
+async function sendPua(cp) {
+  if (!rxChar) { setStatus("Nicht verbunden — zuerst Verbinden.", "err"); return; }
+  const bytes = new TextEncoder().encode(String.fromCodePoint(cp));
+  try {
+    await rxChar.writeValueWithoutResponse(bytes);
+  } catch (e) {
+    setStatus("Sondertaste fehlgeschlagen: " + e.message, "err");
+    log("Sondertasten-Fehler: " + e.message);
+  }
+}
+async function toggleSticky(cp, btn) {
+  stickyOn[cp] = !stickyOn[cp];
+  btn.classList.toggle("on", stickyOn[cp]);
+  await sendPua(cp);
+}
+function resetStickyUI() {
+  for (const k in stickyOn) stickyOn[k] = false;
+  document.querySelectorAll("button.sticky.on").forEach((b) => b.classList.remove("on"));
+}
+function renderSpecialKeys() {
+  const box = $("specialKeys");
+  box.textContent = "";
+  for (const g of SPECIAL_GROUPS) {
+    const t = document.createElement("div");
+    t.className = "group-title";
+    t.textContent = g.title;
+    box.appendChild(t);
+    const grid = document.createElement("div");
+    grid.className = "keys";
+    for (const [label, cp] of g.keys) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.addEventListener("click", () => sendPua(cp));
+      grid.appendChild(b);
+    }
+    box.appendChild(grid);
+  }
+  const sBox = $("stickyKeys");
+  sBox.textContent = "";
+  for (const [label, cp] of STICKY) {
+    const b = document.createElement("button");
+    b.className = "sticky";
+    b.textContent = label;
+    b.addEventListener("click", () => toggleSticky(cp, b));
+    sBox.appendChild(b);
+  }
+}
+
 // --- UI-Events ---
 $("btnConnect").addEventListener("click", connect);
 $("btnSend").addEventListener("click", () => sendText($("text").value));
@@ -299,6 +386,10 @@ $("btnVolltest").addEventListener("click", () => {
   $("text").value = FULLTEST;
   sendText($("text").value);
 });
+$("btnReleaseAll").addEventListener("click", async () => {
+  resetStickyUI();
+  await sendPua(PUA.RELEASE_ALL);
+});
 $("btnSaveSnippet").addEventListener("click", () => {
   const t = $("text").value.trim();
   if (!t) { setStatus("Textfeld ist leer — nichts zu merken.", "err"); return; }
@@ -310,7 +401,8 @@ $("btnSaveSnippet").addEventListener("click", () => {
 });
 
 renderSnippets();
-log("Webapp v1.2 geladen.");
+renderSpecialKeys();
+log("Webapp v1.3 geladen.");
 </script>
 </body>
 </html>

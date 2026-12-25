@@ -1,0 +1,9 @@
+TP-TEST v1
+01 abc abcdefghijklmnopqrstuvwxyz
+02 ABC ABCDEFGHIJKLMNOPQRSTUVWXYZ
+03 umlaut äöüÄÖÜß
+04 ziffer 0123456789
+05 symbol €^`~@|<>#&/\=+-_.;,;:!?§°*'"
+06 klammern []{}()
+07 wort TypePad Jäger? 42 <>&
+08 tab	nach-tab
