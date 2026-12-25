@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101418">
+<title>ESP-TypePad</title>
+<style>
+  :root {
+    --bg: #101418; --card: #1a2027; --border: #2a333d;
+    --fg: #e6edf3; --muted: #8b98a5;
+    --accent: #2f81f7; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    max-width: 560px; margin-inline: auto; padding: 16px;
+  }
+  h1 { font-size: 1.3rem; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: .85rem; margin-bottom: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px; margin-bottom: 12px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button {
+    font: inherit; border: 1px solid var(--border); border-radius: 10px;
+    background: #212932; color: var(--fg); padding: 10px 16px; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.big { width: 100%; padding: 14px; font-size: 1.05rem; }
+  #pill {
+    padding: 4px 12px; border-radius: 999px; font-size: .85rem;
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  #pill.ok   { color: var(--ok);   border-color: var(--ok); }
+  #pill.warn { color: var(--warn); border-color: var(--warn); }
+  #pill.err  { color: var(--err);  border-color: var(--err); }
+  textarea {
+    width: 100%; min-height: 140px; font: inherit; font-size: 1rem;
+    background: #0d1117; color: var(--fg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px; resize: vertical;
+  }
+  #log {
+    font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted);
+    max-height: 130px; overflow-y: auto; white-space: pre-wrap; margin: 0;
+  }
+  .snippet {
+    display: flex; gap: 8px; align-items: center; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px;
+    background: #0d1117;
+  }
+  .snippet .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .snippet .del { padding: 4px 10px; }
+  .banner {
+    border: 1px solid var(--err); border-radius: 10px; padding: 10px 12px;
+    color: var(--err); font-size: .9rem; margin-bottom: 12px; display: none;
+  }
+  .hint { color: var(--muted); font-size: .8rem; margin-top: 10px; }
+  label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+  <h1>⌨️ ESP-TypePad</h1>
+  <div class="sub">BLE-Tastatur-Ersatz · Text senden → der ESP tippt ihn in den per USB verbundenen PC</div>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="card">
+    <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+      <button id="btnConnect" class="primary">Verbinden</button>
+      <span id="pill">Nicht verbunden</span>
+    </div>
+    <div class="row">
+      <button id="btnFirstTest">Ersttest: „Hallo TypePad äöü“</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="text">Text zum Tippen (Mehrzeiler &amp; Sonderzeichen ok, Zeilenumbruch = Enter)</label>
+    <textarea id="text" placeholder="Hallo Welt äöüÄÖÜß € 123 &lt;&gt;&amp;"></textarea>
+    <div class="row" style="margin-top: 10px;">
+      <button id="btnSend" class="primary big">▶ Senden &amp; tippen lassen</button>
+    </div>
+    <div class="row" style="margin-top: 8px;">
+      <button id="btnSaveSnippet">💾 Als Snippet merken</button>
+      <button id="btnClear">Textfeld leeren</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>Snippets (antippen = in Textfeld laden)</label>
+    <div id="snippets"></div>
+  </div>
+
+  <div class="card">
+    <label>Status-Protokoll (READY / DONE / ERR vom ESP)</label>
+    <p id="log">—</p>
+  </div>
+
+  <div class="hint">
+    Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
+    Im Chrome-Menü „Zum Startbildschirm hinzufügen“ legt dir die App als Verknüpfung an.<br>
+    Hinweis v1: kein Pairing — jeder in Funkreichweite kann senden. Nur vertrauenswürdig nutzen.
+  </div>
+
+<script>
+"use strict";
+const NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const NUS_RX  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // Write (Handy -> ESP)
+const NUS_TX  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // Notify (ESP -> Handy)
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let device = null, rxChar = null, txChar = null;
+
+function setStatus(text, cls) {
+  const p = $("pill");
+  p.textContent = text;
+  p.className = cls || "";
+}
+function log(line) {
+  const el = $("log");
+  const t = new Date().toLocaleTimeString();
+  el.textContent = (el.textContent === "—" ? "" : el.textContent);
+  el.textContent = `[${t}] ${line}\n` + el.textContent;
+  el.textContent = el.textContent.split("\n").slice(0, 30).join("\n");
+}
+function banner(msg) {
+  const b = $("banner");
+  if (!msg) { b.style.display = "none"; return; }
+  b.style.display = "block";
+  b.textContent = msg;
+}
+
+// --- Browser-Support prüfen ---
+if (!("bluetooth" in navigator)) {
+  banner("Dieser Browser unterstützt Web Bluetooth nicht. Bitte Chrome (oder Edge/Brave) auf Android verwenden.");
+  $("btnConnect").disabled = true;
+} else if (!window.isSecureContext) {
+  banner("Achtung: Diese Seite läuft nicht in einem Secure Context (HTTPS oder lokale Datei). Web Bluetooth braucht das — sonst erscheint keine Verbindung.");
+}
+
+// --- Snippets (localStorage) ---
+function getSnippets() {
+  try { return JSON.parse(localStorage.getItem("typepad-snippets") || "[]"); }
+  catch { return []; }
+}
+function setSnippets(list) {
+  localStorage.setItem("typepad-snippets", JSON.stringify(list));
+  renderSnippets();
+}
+function renderSnippets() {
+  const box = $("snippets");
+  box.textContent = "";
+  const list = getSnippets();
+  if (!list.length) {
+    const d = document.createElement("div");
+    d.className = "hint";
+    d.textContent = "Noch keine Snippets — Text tippen und „Als Snippet merken“.";
+    box.appendChild(d);
+    return;
+  }
+  list.forEach((s, i) => {
+    const row = document.createElement("div");
+    row.className = "snippet";
+    const txt = document.createElement("span");
+    txt.className = "txt";
+    txt.textContent = s.name;
+    txt.title = s.text;
+    txt.addEventListener("click", () => { $("text").value = s.text; });
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "✕";
+    del.addEventListener("click", () => {
+      const l = getSnippets(); l.splice(i, 1); setSnippets(l);
+    });
+    row.append(txt, del);
+    box.appendChild(row);
+  });
+}
+
+// --- Verbindung ---
+async function connectServer() {
+  setStatus("Verbinde…", "warn");
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(NUS_SVC);
+  rxChar = await svc.getCharacteristic(NUS_RX);
+  txChar = await svc.getCharacteristic(NUS_TX);
+  await txChar.startNotifications();
+  txChar.addEventListener("characteristicvaluechanged", onNotify);
+  device.addEventListener("gattserverdisconnected", onDisconnected);
+  setStatus("Verbunden — warte auf READY…", "warn");
+  log("GATT verbunden, Benachrichtigungen aktiv.");
+}
+
+function onNotify(ev) {
+  const text = new TextDecoder().decode(ev.target.value);
+  log(text.replace(/\n/g, " "));
+  if (text.includes("READY")) setStatus("Bereit — kann senden ✓", "ok");
+  else if (text.includes("DONE")) setStatus("Fertig ✓", "ok");
+  else if (text.includes("ERR")) setStatus("Fehler vom ESP — siehe Protokoll", "err");
+}
+
+function onDisconnected() {
+  rxChar = txChar = null;
+  setStatus("Getrennt — erneut verbinden", "err");
+  log("GATT-Verbindung getrennt.");
+}
+
+async function connect() {
+  if (device && device.gatt && device.gatt.connected) {
+    setStatus("Bereits verbunden", "ok");
+    return;
+  }
+  // Schnelle WiederVerbindung (gleicher Session), sonst komplett scannen:
+  if (device) {
+    try { await connectServer(); return; }
+    catch (e) { log("Direkt-Verbindung fehlgeschlagen, scane neu…"); device = null; }
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: "ESP-TypePad" }, { services: [NUS_SVC] }],
+      optionalServices: [NUS_SVC],
+    });
+  } catch (e) {
+    if (e.name !== "NotFoundError") setStatus("Scan abgebrochen: " + e.message, "err");
+    return;
+  }
+  log("Gerät gewählt: " + (device.name || "?"));
+  try { await connectServer(); }
+  catch (e) { setStatus("Verbindungsfehler: " + e.message, "err"); log(String(e)); }
+}
+
+// --- Senden (gechunkelt; firmware-decoder ist chunk-grenzen-robust) ---
+async function sendText(text) {
+  if (!rxChar) { setStatus("Nicht verbunden — zuerst Verbinden.", "err"); return; }
+  const enc = new TextEncoder().encode(text);
+  const fast = enc.length <= 8000;           // <= 8 KB: Puffer (16 KB) schluckt alles
+  const chunkSize = 100;
+  const delay = fast ? 20 : 400;             // > 8 KB: im Tipp-Tempo (250 Z./s) senden
+  setStatus(fast ? "Sende…" : "Sende langer Text (schonend)…", "warn");
+  log(`Sende ${enc.length} Bytes (${fast ? "schnell" : "geschont"})…`);
+  try {
+    for (let i = 0; i < enc.length; i += chunkSize) {
+      await rxChar.writeValueWithoutResponse(enc.slice(i, i + chunkSize));
+      await sleep(delay);
+    }
+    setStatus("Gesendet — warte auf DONE…", "warn");
+  } catch (e) {
+    // Fallback: MTU könnte nur 23 Byte zulassen -> kleine Chunks
+    log(`Write-Fehler (${e.name}), wiederhole mit 20-Byte-Chunks…`);
+    try {
+      for (let i = 0; i < enc.length; i += 20) {
+        await rxChar.writeValueWithoutResponse(enc.slice(i, i + 20));
+        await sleep(15);
+      }
+      setStatus("Gesendet (Fallback) — warte auf DONE…", "warn");
+    } catch (e2) {
+      setStatus("Senden fehlgeschlagen: " + e2.message, "err");
+      log(String(e2));
+    }
+  }
+}
+
+// --- UI-Events ---
+$("btnConnect").addEventListener("click", connect);
+$("btnSend").addEventListener("click", () => sendText($("text").value));
+$("btnClear").addEventListener("click", () => { $("text").value = ""; });
+$("btnFirstTest").addEventListener("click", () => {
+  $("text").value = "Hallo TypePad äöüÄÖÜß € 123";
+  sendText($("text").value);
+});
+$("btnSaveSnippet").addEventListener("click", () => {
+  const t = $("text").value.trim();
+  if (!t) { setStatus("Textfeld ist leer — nichts zu merken.", "err"); return; }
+  const list = getSnippets();
+  const name = t.split("\n")[0].slice(0, 40) + (t.length > 40 ? "…" : "");
+  list.unshift({ name, text: t });
+  setSnippets(list.slice(0, 20));
+  setStatus("Snippet gemerkt 💾", "ok");
+});
+
+renderSnippets();
+</script>
+</body>
+</html>
