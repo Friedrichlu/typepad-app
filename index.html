@@ -76,6 +76,7 @@
     </div>
     <div class="row">
       <button id="btnFirstTest">Ersttest: „Hallo TypePad äöü“</button>
+      <button id="btnVolltest">🧪 Volltest (alle Zeichen)</button>
     </div>
   </div>
 
@@ -102,7 +103,7 @@
   </div>
 
   <div class="hint">
-    <b>v1.1</b> · Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
+    <b>v1.2</b> · Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
     Im Chrome-Menü „Zum Startbildschirm hinzufügen“ legt dir die App als Verknüpfung an.<br>
     Hinweis v1: kein Pairing — jeder in Funkreichweite kann senden. Nur vertrauenswürdig nutzen.
   </div>
@@ -112,6 +113,20 @@
 const NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 const NUS_RX  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // Write (Handy -> ESP)
 const NUS_TX  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // Notify (ESP -> Handy)
+
+// Volltest: exakt dieser Text wird per Knopf gesendet und in den PC getippt.
+// Referenz für den Diff (gesendet vs. getippt) — nicht ändern ohne Rücksprache.
+const FULLTEST = [
+  "TP-TEST v1",
+  "01 abc abcdefghijklmnopqrstuvwxyz",
+  "02 ABC ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  "03 umlaut äöüÄÖÜß",
+  "04 ziffer 0123456789",
+  "05 symbol €^`~@|<>#&/\\=+-_.;,;:!?§°*'\"",
+  "06 klammern []{}()",
+  "07 wort TypePad Jäger? 42 <>&",
+  "08 tab\tnach-tab",
+].join("\n") + "\n";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -280,6 +295,10 @@ $("btnFirstTest").addEventListener("click", () => {
   $("text").value = "Hallo TypePad äöüÄÖÜß € 123";
   sendText($("text").value);
 });
+$("btnVolltest").addEventListener("click", () => {
+  $("text").value = FULLTEST;
+  sendText($("text").value);
+});
 $("btnSaveSnippet").addEventListener("click", () => {
   const t = $("text").value.trim();
   if (!t) { setStatus("Textfeld ist leer — nichts zu merken.", "err"); return; }
@@ -291,7 +310,7 @@ $("btnSaveSnippet").addEventListener("click", () => {
 });
 
 renderSnippets();
-log("Webapp v1.1 geladen.");
+log("Webapp v1.2 geladen.");
 </script>
 </body>
 </html>
