@@ -102,7 +102,7 @@
   </div>
 
   <div class="hint">
-    Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
+    <b>v1.1</b> · Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
     Im Chrome-Menü „Zum Startbildschirm hinzufügen“ legt dir die App als Verknüpfung an.<br>
     Hinweis v1: kein Pairing — jeder in Funkreichweite kann senden. Nur vertrauenswürdig nutzen.
   </div>
@@ -193,7 +193,10 @@ async function connectServer() {
   txChar = await svc.getCharacteristic(NUS_TX);
   await txChar.startNotifications();
   txChar.addEventListener("characteristicvaluechanged", onNotify);
-  device.addEventListener("gattserverdisconnected", onDisconnected);
+  if (!device._tpDisc) {   // nur einmal pro Geräteobjekt (keine Doppel-Handler)
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    device._tpDisc = true;
+  }
   setStatus("Verbunden — warte auf READY…", "warn");
   log("GATT verbunden, Benachrichtigungen aktiv.");
 }
@@ -213,12 +216,12 @@ function onDisconnected() {
 }
 
 async function connect() {
-  if (device && device.gatt && device.gatt.connected) {
-    setStatus("Bereits verbunden", "ok");
-    return;
-  }
-  // Schnelle WiederVerbindung (gleicher Session), sonst komplett scannen:
+  // Bewusst KEIN "bereits verbunden"-Schnellcheck: Nach einer Bluetooth-Umschaltung
+  // kann Chrome fälschlich "connected" melden, obwohl der Link tot ist (Stale State).
+  // "Verbinden" stellt darum immer sauber neu her: erst verwerfen, dann verbinden.
   if (device) {
+    try { device.gatt.disconnect(); } catch (e) { /* Stale State — egal */ }
+    await sleep(150);
     try { await connectServer(); return; }
     catch (e) { log("Direkt-Verbindung fehlgeschlagen, scane neu…"); device = null; }
   }
@@ -261,8 +264,10 @@ async function sendText(text) {
       }
       setStatus("Gesendet (Fallback) — warte auf DONE…", "warn");
     } catch (e2) {
-      setStatus("Senden fehlgeschlagen: " + e2.message, "err");
-      log(String(e2));
+      setStatus("Verbindung tot? Tippe auf „Verbinden“.", "err");
+      log("Senden fehlgeschlagen: " + e2.message);
+      try { if (device) device.gatt.disconnect(); } catch (e3) {}
+      rxChar = txChar = null;
     }
   }
 }
@@ -286,6 +291,7 @@ $("btnSaveSnippet").addEventListener("click", () => {
 });
 
 renderSnippets();
+log("Webapp v1.1 geladen.");
 </script>
 </body>
 </html>
