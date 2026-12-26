@@ -3,7 +3,7 @@ import { encode, formatDuration, inspect } from "./text.js";
 import { charKey, COMBOS, KEY, MOD, NAV_KEYS } from "./keys.js";
 import { TEST_TEXT } from "./testtext.js";
 
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.1.0";
 const $ = (id) => document.getElementById(id);
 const link = new Link();
 

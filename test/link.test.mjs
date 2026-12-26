@@ -23,6 +23,7 @@ class FakeEsp {
       if (b[0] === 0) esp.say(`READY 2.0.0 1000 ${esp.done} 1`);
       if (b[0] === 1) { esp.done += esp.pending.length; esp.pending = []; esp.say("STOPPED"); esp.say(`DONE ${esp.done} 0`); }
       if (b[0] === 2) esp.keys.push([...b.slice(1)]);
+      if (b[0] === 4) esp.total = new DataView(b.buffer).getUint32(1, true);
     } };
     const svc = { getCharacteristic: async (u) => ({ 2: text, 3: this.stat, 4: ctrl })[u[7]] };
     this.device = new EventTarget();
@@ -54,6 +55,7 @@ test("langer Text kommt vollständig an und überfüllt den Puffer nie", async (
   await link.connect();
   await link.type(bytes(20000));
   assert.deepEqual(Uint8Array.from(esp.typed), bytes(20000));
+  assert.equal(esp.total, 20000);
   assert.ok(esp.maxPending <= 1000, `Puffer: ${esp.maxPending}`);
   esp.end();
 });

@@ -1,6 +1,6 @@
 // Bluetooth-Verbindung und Protokoll zum ESP (siehe README der Firmware).
 const uuid = (n) => `6e40000${n}-b5a3-f393-e0a9-e50e24dcca9e`;
-const CMD = { hello: 0, stop: 1, key: 2, speed: 3 };
+const CMD = { hello: 0, stop: 1, key: 2, speed: 3, total: 4 };
 const CHUNK = 180;
 const PAIR_TIMEOUT = 75000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -149,6 +149,8 @@ export class Link extends EventTarget {
     const report = () => this.#emit("progress", { done: Math.min(total, Math.max(0, this.#done - start)), total });
     this.#emit("progress", { done: 0, total });
     try {
+      // Für den Fortschritt auf dem Display; Firmware 2.0 ignoriert den Befehl.
+      await this.#write(this.#ctrl, Uint8Array.of(CMD.total, total, total >> 8, total >> 16, total >> 24));
       for (let i = 0; i < total; i += CHUNK) {
         const part = bytes.slice(i, i + CHUNK);
         while (this.#sent + part.length - this.#done > this.#window) {   // nie mehr, als in den Puffer passt
