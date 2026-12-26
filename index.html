@@ -2,407 +2,112 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#101418">
-<title>ESP-TypePad</title>
-<style>
-  :root {
-    --bg: #101418; --card: #1a2027; --border: #2a333d;
-    --fg: #e6edf3; --muted: #8b98a5;
-    --accent: #2f81f7; --ok: #3fb950; --warn: #d29922; --err: #f85149;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    max-width: 560px; margin-inline: auto; padding: 16px;
-  }
-  h1 { font-size: 1.3rem; margin: 4px 0 2px; }
-  .sub { color: var(--muted); font-size: .85rem; margin-bottom: 14px; }
-  .card {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 12px; padding: 14px; margin-bottom: 12px;
-  }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button {
-    font: inherit; border: 1px solid var(--border); border-radius: 10px;
-    background: #212932; color: var(--fg); padding: 10px 16px; cursor: pointer;
-  }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  button.big { width: 100%; padding: 14px; font-size: 1.05rem; }
-  #pill {
-    padding: 4px 12px; border-radius: 999px; font-size: .85rem;
-    border: 1px solid var(--border); color: var(--muted);
-  }
-  #pill.ok   { color: var(--ok);   border-color: var(--ok); }
-  #pill.warn { color: var(--warn); border-color: var(--warn); }
-  #pill.err  { color: var(--err);  border-color: var(--err); }
-  textarea {
-    width: 100%; min-height: 140px; font: inherit; font-size: 1rem;
-    background: #0d1117; color: var(--fg); border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px; resize: vertical;
-  }
-  #log {
-    font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted);
-    max-height: 130px; overflow-y: auto; white-space: pre-wrap; margin: 0;
-  }
-  .snippet {
-    display: flex; gap: 8px; align-items: center; padding: 8px 10px;
-    border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px;
-    background: #0d1117;
-  }
-  .snippet .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-  .snippet .del { padding: 4px 10px; }
-  .banner {
-    border: 1px solid var(--err); border-radius: 10px; padding: 10px 12px;
-    color: var(--err); font-size: .9rem; margin-bottom: 12px; display: none;
-  }
-  .hint { color: var(--muted); font-size: .8rem; margin-top: 10px; }
-  .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 6px; }
-  .keys button { padding: 10px 4px; font-size: .85rem; text-align: center; }
-  .keys button.sticky.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .group-title { font-size: .75rem; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
-  label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: 6px; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12151a" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Text und Tasten vom Handy an den ESP-TypePad senden">
+<title>TypePad</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <h1>⌨️ ESP-TypePad</h1>
-  <div class="sub">BLE-Tastatur-Ersatz · Text senden → der ESP tippt ihn in den per USB verbundenen PC</div>
+<header class="top">
+  <div class="status" role="status">
+    <span class="dot" id="dot"></span>
+    <div><strong id="stateTitle">Nicht verbunden</strong><small id="stateHint">TypePad am PC einstecken, dann verbinden</small></div>
+  </div>
+  <button id="connect" class="primary">Verbinden</button>
+</header>
 
-  <div class="banner" id="banner"></div>
+<main>
+  <p class="notice error" id="notice" role="alert" hidden></p>
 
-  <div class="card">
-    <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
-      <button id="btnConnect" class="primary">Verbinden</button>
-      <span id="pill">Nicht verbunden</span>
-    </div>
+  <section class="card pairing" id="pairing" hidden>
+    <h2>Handy koppeln</h2>
+    <p>Gib die <strong>6-stellige PIN vom Display des TypePad</strong> in das Fenster ein, das dein Handy zeigt. Manchmal erscheint es nur als Benachrichtigung.</p>
+    <p class="muted">Das ist nur beim ersten Mal nötig.</p>
+  </section>
+
+  <section id="view-text" class="view">
+    <label for="text" class="sr">Text zum Tippen</label>
+    <textarea id="text" placeholder="Text eingeben oder einfügen …" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+    <p class="muted small" id="textInfo"></p>
     <div class="row">
-      <button id="btnFirstTest">Ersttest: „Hallo TypePad äöü“</button>
-      <button id="btnVolltest">🧪 Volltest (alle Zeichen)</button>
+      <button id="send" class="primary grow">Tippen</button>
+      <button id="saveSnippet">Merken</button>
+      <button id="clear">Leeren</button>
     </div>
-  </div>
+    <label class="check"><input type="checkbox" id="enterAfter"> Danach Enter drücken</label>
+  </section>
 
-  <div class="card">
-    <label for="text">Text zum Tippen (Mehrzeiler &amp; Sonderzeichen ok, Zeilenumbruch = Enter)</label>
-    <textarea id="text" placeholder="Hallo Welt äöüÄÖÜß € 123 &lt;&gt;&amp;"></textarea>
-    <div class="row" style="margin-top: 10px;">
-      <button id="btnSend" class="primary big">▶ Senden &amp; tippen lassen</button>
+  <section id="view-keys" class="view" hidden>
+    <h2>Umschalttasten</h2>
+    <div class="grid five" id="mods"></div>
+    <p class="muted small">Antippen, dann eine Taste wählen. Gilt für den nächsten Tastendruck.</p>
+    <label class="field">Zeichen<input id="charKey" maxlength="2" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="z. B. c"></label>
+    <h2>Tasten</h2>
+    <div class="grid four" id="navKeys"></div>
+    <h2>Kürzel</h2>
+    <div class="grid two" id="combos"></div>
+    <h2>Funktionstasten</h2>
+    <div class="grid six" id="fKeys"></div>
+  </section>
+
+  <section id="view-snippets" class="view" hidden>
+    <ul id="snippetList" class="list"></ul>
+    <p class="muted small">Bausteine liegen unverschlüsselt in diesem Browser. Bitte keine Passwörter speichern.</p>
+  </section>
+
+  <section id="view-settings" class="view" hidden>
+    <h2>Tippgeschwindigkeit</h2>
+    <div class="segmented" id="speed" role="radiogroup" aria-label="Tippgeschwindigkeit"></div>
+    <p class="muted small">Langsamer stellen, wenn Zeichen fehlen, etwa bei Fernwartung oder virtuellen Maschinen.</p>
+    <h2>Zeichentest</h2>
+    <p class="muted small">Lädt alle unterstützten Zeichen ins Textfeld. Am besten in nano oder einem Terminal testen: Viele Editoren ergänzen Klammern und Anführungszeichen selbst.</p>
+    <button id="loadTest">Testtext laden</button>
+    <h2>Verbindung</h2>
+    <button id="chooseNew">Anderes TypePad wählen</button>
+    <details>
+      <summary>Kopplung klappt nicht?</summary>
+      <ol>
+        <li>„ESP-TypePad“ in den Bluetooth-Einstellungen des Handys entfernen.</li>
+        <li>Taste am TypePad 3 Sekunden halten, bis „Reset“ erscheint, dann loslassen.</li>
+        <li>Hier neu verbinden und die PIN vom Display eingeben.</li>
+      </ol>
+    </details>
+    <h2>Protokoll</h2>
+    <pre id="log" class="log">Noch keine Meldungen.</pre>
+    <p class="muted small" id="versions"></p>
+  </section>
+</main>
+
+<div class="progress" id="progress" hidden>
+  <div><strong id="progressText">Tippt …</strong><progress id="progressBar" max="1" value="0"></progress></div>
+  <button id="stop" class="danger">Stopp</button>
+</div>
+
+<nav class="tabs">
+  <button data-view="text">Text</button>
+  <button data-view="keys">Tasten</button>
+  <button data-view="snippets">Bausteine</button>
+  <button data-view="settings">Mehr</button>
+</nav>
+
+<dialog id="editor">
+  <form method="dialog">
+    <h2 id="editorTitle">Baustein</h2>
+    <label class="field">Name<input id="editName" maxlength="60" autocomplete="off"></label>
+    <label class="field">Text<textarea id="editText" rows="6"></textarea></label>
+    <div class="row">
+      <button value="save" class="primary grow">Speichern</button>
+      <button value="delete" class="danger" id="editDelete">Löschen</button>
+      <button value="cancel">Abbrechen</button>
     </div>
-    <div class="row" style="margin-top: 8px;">
-      <button id="btnSaveSnippet">💾 Als Snippet merken</button>
-      <button id="btnClear">Textfeld leeren</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <label>⌨️ Sondertasten — Tippen geht direkt in den verbundenen PC</label>
-    <div id="specialKeys"></div>
-    <div class="group-title">Sticky-Modifier — an antippen = fest, nochmal antippen = aus</div>
-    <div class="keys" id="stickyKeys"></div>
-    <div class="row" style="margin-top: 10px;">
-      <button id="btnReleaseAll">🧹 Alle Modifier lösen</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <label>Snippets (antippen = in Textfeld laden)</label>
-    <div id="snippets"></div>
-  </div>
-
-  <div class="card">
-    <label>Status-Protokoll (READY / DONE / ERR vom ESP)</label>
-    <p id="log">—</p>
-  </div>
-
-  <div class="hint">
-    <b>v1.3</b> · Läuft in Chrome/Edge/Brave (Chromium) — Firefox für Android unterstützt Web Bluetooth nicht.<br>
-    Im Chrome-Menü „Zum Startbildschirm hinzufügen“ legt dir die App als Verknüpfung an.<br>
-    Hinweis v1: kein Pairing — jeder in Funkreichweite kann senden. Nur vertrauenswürdig nutzen.
-  </div>
-
-<script>
-"use strict";
-const NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
-const NUS_RX  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // Write (Handy -> ESP)
-const NUS_TX  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // Notify (ESP -> Handy)
-
-// Volltest: exakt dieser Text wird per Knopf gesendet und in den PC getippt.
-// Referenz für den Diff (gesendet vs. getippt) — nicht ändern ohne Rücksprache.
-const FULLTEST = [
-  "TP-TEST v1",
-  "01 abc abcdefghijklmnopqrstuvwxyz",
-  "02 ABC ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-  "03 umlaut äöüÄÖÜß",
-  "04 ziffer 0123456789",
-  "05 symbol €^`~@|<>#&/\\=+-_.;,;:!?§°*'\"",
-  "06 klammern []{}()",
-  "07 wort TypePad Jäger? 42 <>&",
-  "08 tab\tnach-tab",
-].join("\n") + "\n";
-
-// --- Sondertasten: PUA-Codepoints (müssen exakt der Firmware-PUA_KEYS entsprechen) ---
-const PUA = {
-  BACKSPACE:0xE001, DELETE:0xE002, UP:0xE003, DOWN:0xE004, LEFT:0xE005, RIGHT:0xE006,
-  HOME:0xE007, END:0xE008, PGUP:0xE009, PGDN:0xE00A, ESC:0xE00B, TAB:0xE00C, INSERT:0xE00D,
-  F1:0xE010,   // F1..F12 = 0xE010..0xE01B
-  CTRL_C:0xE020, CTRL_V:0xE021, CTRL_X:0xE022, CTRL_Z:0xE023, CTRL_A:0xE024, CTRL_S:0xE025, ALT_TAB:0xE026,
-  STICKY_CTRL:0xE030, STICKY_ALT:0xE031, STICKY_SHIFT:0xE032, RELEASE_ALL:0xE03F,
-};
-const SPECIAL_GROUPS = [
-  { title: "Editieren & Navigieren", keys: [
-    ["⌫", PUA.BACKSPACE], ["⌦", PUA.DELETE], ["Esc", PUA.ESC], ["Tab", PUA.TAB], ["Ein", PUA.INSERT],
-    ["↑", PUA.UP], ["↓", PUA.DOWN], ["←", PUA.LEFT], ["→", PUA.RIGHT],
-    ["Home", PUA.HOME], ["End", PUA.END], ["PgUp", PUA.PGUP], ["PgDown", PUA.PGDN],
-  ]},
-  { title: "F-Tasten", keys: Array.from({ length: 12 }, (_, i) => ["F" + (i + 1), PUA.F1 + i]) },
-  { title: "Combos", keys: [
-    ["Strg+C", PUA.CTRL_C], ["Strg+V", PUA.CTRL_V], ["Strg+X", PUA.CTRL_X],
-    ["Strg+Z", PUA.CTRL_Z], ["Strg+A", PUA.CTRL_A], ["Strg+S", PUA.CTRL_S], ["Alt+Tab", PUA.ALT_TAB],
-  ]},
-];
-const STICKY = [["Strg", PUA.STICKY_CTRL], ["Alt", PUA.STICKY_ALT], ["Shift", PUA.STICKY_SHIFT]];
-const stickyOn = {};
-
-const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-let device = null, rxChar = null, txChar = null;
-
-function setStatus(text, cls) {
-  const p = $("pill");
-  p.textContent = text;
-  p.className = cls || "";
-}
-function log(line) {
-  const el = $("log");
-  const t = new Date().toLocaleTimeString();
-  el.textContent = (el.textContent === "—" ? "" : el.textContent);
-  el.textContent = `[${t}] ${line}\n` + el.textContent;
-  el.textContent = el.textContent.split("\n").slice(0, 30).join("\n");
-}
-function banner(msg) {
-  const b = $("banner");
-  if (!msg) { b.style.display = "none"; return; }
-  b.style.display = "block";
-  b.textContent = msg;
-}
-
-// --- Browser-Support prüfen ---
-if (!("bluetooth" in navigator)) {
-  banner("Dieser Browser unterstützt Web Bluetooth nicht. Bitte Chrome (oder Edge/Brave) auf Android verwenden.");
-  $("btnConnect").disabled = true;
-} else if (!window.isSecureContext) {
-  banner("Achtung: Diese Seite läuft nicht in einem Secure Context (HTTPS oder lokale Datei). Web Bluetooth braucht das — sonst erscheint keine Verbindung.");
-}
-
-// --- Snippets (localStorage) ---
-function getSnippets() {
-  try { return JSON.parse(localStorage.getItem("typepad-snippets") || "[]"); }
-  catch { return []; }
-}
-function setSnippets(list) {
-  localStorage.setItem("typepad-snippets", JSON.stringify(list));
-  renderSnippets();
-}
-function renderSnippets() {
-  const box = $("snippets");
-  box.textContent = "";
-  const list = getSnippets();
-  if (!list.length) {
-    const d = document.createElement("div");
-    d.className = "hint";
-    d.textContent = "Noch keine Snippets — Text tippen und „Als Snippet merken“.";
-    box.appendChild(d);
-    return;
-  }
-  list.forEach((s, i) => {
-    const row = document.createElement("div");
-    row.className = "snippet";
-    const txt = document.createElement("span");
-    txt.className = "txt";
-    txt.textContent = s.name;
-    txt.title = s.text;
-    txt.addEventListener("click", () => { $("text").value = s.text; });
-    const del = document.createElement("button");
-    del.className = "del";
-    del.textContent = "✕";
-    del.addEventListener("click", () => {
-      const l = getSnippets(); l.splice(i, 1); setSnippets(l);
-    });
-    row.append(txt, del);
-    box.appendChild(row);
-  });
-}
-
-// --- Verbindung ---
-async function connectServer() {
-  setStatus("Verbinde…", "warn");
-  const server = await device.gatt.connect();
-  const svc = await server.getPrimaryService(NUS_SVC);
-  rxChar = await svc.getCharacteristic(NUS_RX);
-  txChar = await svc.getCharacteristic(NUS_TX);
-  await txChar.startNotifications();
-  txChar.addEventListener("characteristicvaluechanged", onNotify);
-  if (!device._tpDisc) {   // nur einmal pro Geräteobjekt (keine Doppel-Handler)
-    device.addEventListener("gattserverdisconnected", onDisconnected);
-    device._tpDisc = true;
-  }
-  setStatus("Verbunden — warte auf READY…", "warn");
-  log("GATT verbunden, Benachrichtigungen aktiv.");
-}
-
-function onNotify(ev) {
-  const text = new TextDecoder().decode(ev.target.value);
-  log(text.replace(/\n/g, " "));
-  if (text.includes("READY")) setStatus("Bereit — kann senden ✓", "ok");
-  else if (text.includes("DONE")) setStatus("Fertig ✓", "ok");
-  else if (text.includes("ERR")) setStatus("Fehler vom ESP — siehe Protokoll", "err");
-}
-
-function onDisconnected() {
-  rxChar = txChar = null;
-  resetStickyUI();   // Sticky-Zustand zurücksetzen (Firmware gibt bei Trennung auch alle Modifier frei)
-  setStatus("Getrennt — erneut verbinden", "err");
-  log("GATT-Verbindung getrennt.");
-}
-
-async function connect() {
-  // Bewusst KEIN "bereits verbunden"-Schnellcheck: Nach einer Bluetooth-Umschaltung
-  // kann Chrome fälschlich "connected" melden, obwohl der Link tot ist (Stale State).
-  // "Verbinden" stellt darum immer sauber neu her: erst verwerfen, dann verbinden.
-  if (device) {
-    try { device.gatt.disconnect(); } catch (e) { /* Stale State — egal */ }
-    await sleep(150);
-    try { await connectServer(); return; }
-    catch (e) { log("Direkt-Verbindung fehlgeschlagen, scane neu…"); device = null; }
-  }
-  try {
-    device = await navigator.bluetooth.requestDevice({
-      filters: [{ name: "ESP-TypePad" }, { services: [NUS_SVC] }],
-      optionalServices: [NUS_SVC],
-    });
-  } catch (e) {
-    if (e.name !== "NotFoundError") setStatus("Scan abgebrochen: " + e.message, "err");
-    return;
-  }
-  log("Gerät gewählt: " + (device.name || "?"));
-  try { await connectServer(); }
-  catch (e) { setStatus("Verbindungsfehler: " + e.message, "err"); log(String(e)); }
-}
-
-// --- Senden (gechunkelt; firmware-decoder ist chunk-grenzen-robust) ---
-async function sendText(text) {
-  if (!rxChar) { setStatus("Nicht verbunden — zuerst Verbinden.", "err"); return; }
-  const enc = new TextEncoder().encode(text);
-  const fast = enc.length <= 8000;           // <= 8 KB: Puffer (16 KB) schluckt alles
-  const chunkSize = 100;
-  const delay = fast ? 20 : 400;             // > 8 KB: im Tipp-Tempo (250 Z./s) senden
-  setStatus(fast ? "Sende…" : "Sende langer Text (schonend)…", "warn");
-  log(`Sende ${enc.length} Bytes (${fast ? "schnell" : "geschont"})…`);
-  try {
-    for (let i = 0; i < enc.length; i += chunkSize) {
-      await rxChar.writeValueWithoutResponse(enc.slice(i, i + chunkSize));
-      await sleep(delay);
-    }
-    setStatus("Gesendet — warte auf DONE…", "warn");
-  } catch (e) {
-    // Fallback: MTU könnte nur 23 Byte zulassen -> kleine Chunks
-    log(`Write-Fehler (${e.name}), wiederhole mit 20-Byte-Chunks…`);
-    try {
-      for (let i = 0; i < enc.length; i += 20) {
-        await rxChar.writeValueWithoutResponse(enc.slice(i, i + 20));
-        await sleep(15);
-      }
-      setStatus("Gesendet (Fallback) — warte auf DONE…", "warn");
-    } catch (e2) {
-      setStatus("Verbindung tot? Tippe auf „Verbinden“.", "err");
-      log("Senden fehlgeschlagen: " + e2.message);
-      try { if (device) device.gatt.disconnect(); } catch (e3) {}
-      rxChar = txChar = null;
-    }
-  }
-}
-
-// --- Sondertasten senden ---
-async function sendPua(cp) {
-  if (!rxChar) { setStatus("Nicht verbunden — zuerst Verbinden.", "err"); return; }
-  const bytes = new TextEncoder().encode(String.fromCodePoint(cp));
-  try {
-    await rxChar.writeValueWithoutResponse(bytes);
-  } catch (e) {
-    setStatus("Sondertaste fehlgeschlagen: " + e.message, "err");
-    log("Sondertasten-Fehler: " + e.message);
-  }
-}
-async function toggleSticky(cp, btn) {
-  stickyOn[cp] = !stickyOn[cp];
-  btn.classList.toggle("on", stickyOn[cp]);
-  await sendPua(cp);
-}
-function resetStickyUI() {
-  for (const k in stickyOn) stickyOn[k] = false;
-  document.querySelectorAll("button.sticky.on").forEach((b) => b.classList.remove("on"));
-}
-function renderSpecialKeys() {
-  const box = $("specialKeys");
-  box.textContent = "";
-  for (const g of SPECIAL_GROUPS) {
-    const t = document.createElement("div");
-    t.className = "group-title";
-    t.textContent = g.title;
-    box.appendChild(t);
-    const grid = document.createElement("div");
-    grid.className = "keys";
-    for (const [label, cp] of g.keys) {
-      const b = document.createElement("button");
-      b.textContent = label;
-      b.addEventListener("click", () => sendPua(cp));
-      grid.appendChild(b);
-    }
-    box.appendChild(grid);
-  }
-  const sBox = $("stickyKeys");
-  sBox.textContent = "";
-  for (const [label, cp] of STICKY) {
-    const b = document.createElement("button");
-    b.className = "sticky";
-    b.textContent = label;
-    b.addEventListener("click", () => toggleSticky(cp, b));
-    sBox.appendChild(b);
-  }
-}
-
-// --- UI-Events ---
-$("btnConnect").addEventListener("click", connect);
-$("btnSend").addEventListener("click", () => sendText($("text").value));
-$("btnClear").addEventListener("click", () => { $("text").value = ""; });
-$("btnFirstTest").addEventListener("click", () => {
-  $("text").value = "Hallo TypePad äöüÄÖÜß € 123";
-  sendText($("text").value);
-});
-$("btnVolltest").addEventListener("click", () => {
-  $("text").value = FULLTEST;
-  sendText($("text").value);
-});
-$("btnReleaseAll").addEventListener("click", async () => {
-  resetStickyUI();
-  await sendPua(PUA.RELEASE_ALL);
-});
-$("btnSaveSnippet").addEventListener("click", () => {
-  const t = $("text").value.trim();
-  if (!t) { setStatus("Textfeld ist leer — nichts zu merken.", "err"); return; }
-  const list = getSnippets();
-  const name = t.split("\n")[0].slice(0, 40) + (t.length > 40 ? "…" : "");
-  list.unshift({ name, text: t });
-  setSnippets(list.slice(0, 20));
-  setStatus("Snippet gemerkt 💾", "ok");
-});
-
-renderSnippets();
-renderSpecialKeys();
-log("Webapp v1.3 geladen.");
-</script>
+  </form>
+</dialog>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
